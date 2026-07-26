@@ -105,6 +105,4 @@ UPantt-Mini-Store/
     ├── customer_dashboard.html  # Customer Storefront & AI Chat
     └── update.html              # Item Edit Page
 
-## 🚀 Setup & Installation Guide
-
 e
