@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+    <title>Customer Dashboard - UPantt Mini Store</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .hide-scroll::-webkit-scrollbar { height: 4px; }
+        .hide-scroll::-webkit-scrollbar-thumb { background: #d6d3d1; border-radius: 10px; }
+        body { transition: background-color 0.3s, color 0.3s; }
+        @keyframes fade-in-up {
+            0% { opacity: 0; transform: translateY(20px); }
+            100% { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in-up { animation: fade-in-up 0.5s ease-out forwards; }
+        
+        /* Receipt Specific Styles */
+        .receipt-body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .receipt-hr { border: none; border-top: 1px dashed #ddd; margin: 12px 0; }
+        #copyAlert { display: none; margin-top: 8px; background: #d1fae5; color: #065f46; padding: 6px; border-radius: 5px; font-size: 12px; font-weight: bold; text-align: center; }
+        
+        @media print {
+            body * { visibility: hidden; }
+            #receiptModal, #receiptModal * { visibility: visible; }
+            #receiptModal { position: absolute; left: 0; top: 0; width: 100%; background: white; box-shadow: none; align-items: start;}
+            .no-print { display: none !important; }
+        }
+    </style>
+</head>
+<!-- Changed h-screen to h-[100dvh] for perfect iOS/Android scaling -->
+<body class="bg-stone-50 font-sans text-stone-800 h-[100dvh] overflow-hidden flex flex-col relative" id="body-theme">
+
+    {% macro render_item_card(item, index) %}
+    <div class="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden flex flex-col h-full animate-fade-in-up hover:shadow-lg hover:border-amber-400 transition">
+        <div class="p-3 sm:p-4 relative flex-1 flex flex-col">
+            <div class="h-28 sm:h-40 w-full bg-stone-100 rounded-xl flex items-center justify-center overflow-hidden mb-3 border border-stone-200 shadow-inner">
+                {% if item.image_file %}<img src="/{{ item.image_file }}" class="h-full w-full object-cover">{% else %}<span class="text-3xl">📦</span>{% endif %}
+            </div>
+            <h4 class="font-black text-[13px] sm:text-[15px] mb-1 line-clamp-2 leading-tight">{{ item.item_name }}</h4>
+            <p class="text-[10px] sm:text-xs text-stone-500 mb-auto">{{ item.category or 'General' }}</p>
+        </div>
+        
+        <div class="p-3 sm:p-4 bg-stone-50 border-t flex flex-col gap-2 sm:gap-3 mt-auto">
+            <div class="flex flex-col sm:flex-row justify-between sm:items-center gap-1 sm:gap-0">
+                <span class="font-black text-amber-700 text-[13px] sm:text-[15px]">{{ "{:,.0f}".format(item.price) }} MMK</span>
+                {% if item.quantity > 0 %}
+                    <span class="text-[9px] sm:text-[10px] bg-green-100 text-green-700 font-bold px-2 py-0.5 sm:py-1 rounded-md w-fit">{{ item.quantity }} Left</span>
+                {% else %}
+                    <span class="text-[9px] sm:text-[10px] bg-red-100 text-red-700 font-bold px-2 py-0.5 sm:py-1 rounded-md lang-text w-fit" data-my="ပစ္စည်းပြတ်" data-en="Out of Stock">Out of Stock</span>
+                {% endif %}
+            </div>
+            
+            {% if item.quantity > 0 %}
+                <button onclick="handleAddToCart(this);" data-id="{{ item.id }}" data-title="{{ item.item_name }}" data-price="{{ item.price }}" data-stock="{{ item.quantity }}" class="w-full bg-stone-900 text-white font-bold py-2 rounded-xl text-[10px] sm:text-xs hover:bg-amber-600 transition active:scale-95">
+                    <span class="lang-text" data-my="🛒 ခြင်းထဲထည့်မည်" data-en="🛒 Add to Cart">🛒 ခြင်းထဲထည့်မည်</span>
+                </button>
+            {% else %}
+                <button disabled class="w-full bg-stone-200 text-stone-400 font-bold py-2 rounded-xl text-[10px] sm:text-xs cursor-not-allowed">
+                    <span class="lang-text" data-my="🚫 ပစ္စည်းပြတ်နေပါသည်" data-en="🚫 Out of Stock">🚫 ပစ္စည်းပြတ်နေပါသည်</span>
+                </button>
+            {% endif %}
+        </div>
+    </div>
+    {% endmacro %}
+
+    <!-- HEADER -->
+    <div class="bg-white border-b border-stone-200 px-4 sm:px-6 py-3 sm:py-4 flex justify-between items-center shadow-sm z-40 shrink-0">
+        <div class="flex items-center space-x-1 sm:space-x-2">
+            <span class="text-xl sm:text-2xl">🏪</span>
+            <h1 class="text-base sm:text-xl font-black text-amber-600 lang-text" data-my="UPantt Mini Store" data-en="UPantt Mini Store">UPantt Mini Store</h1>
+        </div>
+        
+        <div class="flex items-center gap-2 sm:gap-4">
+            <div class="hidden sm:flex items-center gap-2 bg-stone-100 p-1.5 rounded-full border border-stone-200 cursor-pointer shadow-inner" onclick="toggleGlobalLang()">
+                <span id="label-my" class="text-xs font-black px-2 text-amber-600">MY</span>
+                <div class="w-10 h-5 bg-amber-500 rounded-full relative transition-colors duration-300" id="langTrack">
+                    <div id="langKnob" class="w-3.5 h-3.5 bg-white rounded-full absolute top-[3px] left-[3px] transition-transform duration-300"></div>
+                </div>
+                <span id="label-en" class="text-xs font-bold px-2 text-stone-400">EN</span>
+            </div>
+            
+            <button onclick="toggleGlobalLang()" class="sm:hidden text-xs font-black bg-stone-100 border border-stone-200 px-2 py-1 rounded-md text-amber-600" id="mobileLangBtn">MY</button>
+
+            <button onclick="openCartModal()" class="bg-green-600 hover:bg-green-700 text-white font-bold text-[10px] sm:text-xs py-2 px-3 sm:px-4 rounded-xl shadow relative transition active:scale-95">
+                🛒 <span class="lang-text hidden sm:inline" data-my="ခြင်းတောင်း" data-en="Cart">ခြင်းတောင်း</span>
+                <span id="cartBadge" class="absolute -top-2 -right-2 bg-red-500 text-[10px] px-2 py-0.5 rounded-full hidden text-white">0</span>
+            </button>
+            <button onclick="startCustomerCheckoutScan()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold text-[10px] sm:text-xs py-2 px-3 sm:px-4 rounded-xl shadow no-print transition active:scale-95">
+                🎥 <span class="lang-text hidden sm:inline" data-my="ဘားကုဒ်ဖတ်ရန်" data-en="Scan">ဘားကုဒ်ဖတ်ရန်</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- MAIN WRAPPER -->
+    <div class="flex-1 relative overflow-hidden">
+        
+        <!-- AI ASSISTANT VIEW (Fixed Mobile Overlap with pb-[90px]) -->
+        <div id="ai-view" class="absolute inset-0 flex flex-col p-3 pb-[90px] sm:p-8 bg-stone-50 transition-all duration-500 ease-in-out z-20 translate-y-0">
+            <div class="w-full max-w-3xl mx-auto bg-white border border-stone-200 rounded-2xl sm:rounded-3xl shadow-xl flex flex-col h-full overflow-hidden">
+                <div class="bg-stone-900 text-white p-4 sm:p-5 flex justify-between items-center shrink-0 shadow-md z-10">
+                    <div class="flex items-center space-x-3">
+                        <span class="text-2xl sm:text-3xl">🤖</span>
+                        <div>
+                            <h3 class="font-black text-base sm:text-lg tracking-wide lang-text" data-my="UPantt AI လက်ထောက်" data-en="UPantt AI Assistant">UPantt AI Assistant</h3>
+                            <p class="text-[9px] sm:text-[10px] text-stone-400 font-mono">Ask me anything about our items!</p>
+                        </div>
+                    </div>
+                </div>
+                <div id="chatStream" class="flex-1 p-4 sm:p-6 overflow-y-auto space-y-4 bg-stone-50/50 text-xs sm:text-sm">
+                    <div class="bg-white border border-stone-200 p-3 sm:p-4 rounded-2xl rounded-tl-sm max-w-[85%] text-stone-700 shadow-sm animate-fade-in-up">
+                        <p class="lang-text" data-my="မင်္ဂလာပါ! ကျွန်တော်ကတော့ UPantt AI လက်ထောက်ပါ။" data-en="Hello! I am the UPantt AI Assistant.">မင်္ဂလာပါ! ကျွန်တော်ကတော့ UPantt AI လက်ထောက်ပါ။</p>
+                    </div>
+                </div>
+                <div class="p-3 sm:p-4 bg-white border-t border-stone-100 flex gap-2 shrink-0">
+                    <input type="text" id="botInputField" placeholder="..." class="w-full p-3 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm outline-none transition focus:ring-2 focus:ring-amber-500" onkeypress="handleChatEnter(event)">
+                    <button onclick="submitAiChatMessage()" class="bg-stone-900 text-amber-400 font-black px-4 sm:px-6 rounded-xl text-xs sm:text-sm hover:bg-stone-800 shadow-md transition active:scale-95">Send</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- STORE / CATEGORY VIEW -->
+        <div id="store-view" class="absolute inset-0 overflow-y-auto bg-stone-50 opacity-0 pointer-events-none transition-opacity duration-500 z-10 pb-28">
+            <div class="sticky top-0 bg-white/90 backdrop-blur-md p-3 sm:p-4 border-b border-stone-200 z-30 shadow-sm">
+                <div class="max-w-5xl mx-auto">
+                    <div class="flex gap-2">
+                        <input type="text" id="searchInput" oninput="liveSearch()" placeholder="Search items..." class="w-full p-2.5 sm:p-3 border border-stone-300 rounded-xl text-xs sm:text-sm outline-none transition focus:ring-2 focus:ring-amber-500">
+                        <button onclick="liveSearch()" class="bg-blue-600 text-white px-4 sm:px-6 rounded-xl text-xs sm:text-sm font-bold hover:bg-blue-700 shadow-md transition active:scale-95">Search</button>
+                        <button id="clearSearchBtn" onclick="clearSearch()" class="bg-stone-200 text-stone-700 px-3 sm:px-4 hidden items-center justify-center rounded-xl text-xs sm:text-sm font-bold hover:bg-stone-300 transition active:scale-95">Clear</button>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="max-w-6xl mx-auto p-4 sm:p-6 space-y-6 sm:space-y-8 mt-2">
+                {% if best_sellers %}
+                <div id="bestSellersSection" class="mb-6">
+                    <h2 class="text-lg sm:text-xl font-black text-red-600 mb-3 sm:mb-4 flex items-center gap-2">🔥 Weekly Best Sellers</h2>
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
+                        {% for item in best_sellers %}
+                            {{ render_item_card(item, loop.index) }}
+                        {% endfor %}
+                    </div>
+                    <hr class="border-stone-200 mt-6">
+                </div>
+                {% endif %}
+
+                <div id="allItemsContainer">
+                    {% set grouped_items = items|groupby('category') %}
+                    {% for group in grouped_items %}
+                        <div class="category-group space-y-3 sm:space-y-4 mt-6">
+                            <h2 class="text-lg sm:text-xl font-black">{{ group.grouper or 'General' }}</h2>
+                            <div class="flex overflow-x-auto hide-scroll space-x-3 sm:space-x-6 pb-4 sm:pb-6 pt-1 sm:pt-2 px-1">
+                                {% for item in group.list %}
+                                    <div class="searchable-item shrink-0 w-[160px] sm:w-[240px]" data-name="{{ item.item_name | lower }}" data-cat="{{ (item.category or '') | lower }}">
+                                        {{ render_item_card(item, loop.index) }}
+                                    </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    {% endfor %}
+                    {% if not items %}
+                        <div class="text-center py-20 text-stone-500 font-medium"><span class="text-4xl block mb-4">📦</span> ဆိုင်တွင် ကုန်ပစ္စည်းများ မရှိသေးပါ။</div>
+                    {% endif %}
+                </div>
+                
+                <div id="noResultsMsg" class="hidden text-center py-20 animate-fade-in-up">
+                    <div class="text-5xl sm:text-7xl mb-4 sm:mb-6">🪹</div>
+                    <h2 class="text-xl sm:text-2xl font-black text-stone-800">ရှာမတွေ့ပါဘူး</h2>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ICONIC TOGGLE BUTTON -->
+    <button id="floating-toggle-btn" onclick="toggleViews()" class="fixed bottom-5 right-5 sm:bottom-8 sm:right-8 z-50 bg-stone-900 text-white font-black px-5 sm:px-6 py-3.5 sm:py-4 rounded-xl sm:rounded-2xl shadow-2xl hover:scale-105 transition-all flex items-center gap-2 border border-stone-700 no-print text-sm sm:text-base">
+        <span class="text-lg sm:text-xl">📦</span> 
+        <span class="lang-text" data-my="ပစ္စည်းများကြည့်မည်" data-en="View Store">ပစ္စည်းများကြည့်မည်</span>
+    </button>
+
+    <!-- CART MODAL -->
+    <div id="cartModal" class="fixed inset-0 bg-stone-900/80 backdrop-blur-sm hidden flex items-center justify-center p-3 sm:p-4 z-50">
+        <div class="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full p-4 sm:p-6 shadow-2xl flex flex-col max-h-[85vh]">
+            <div class="flex justify-between border-b pb-3 sm:pb-4 mb-3 sm:mb-4 shrink-0">
+                <h2 class="text-xl sm:text-2xl font-black">🛒 <span class="lang-text" data-my="ဝယ်ယူမည့်စာရင်း" data-en="Your Cart">ဝယ်ယူမည့်စာရင်း</span></h2>
+                <button onclick="closeCartModal()" class="text-2xl text-stone-400 hover:text-stone-700">&times;</button>
+            </div>
+            <div id="cartItemsList" class="flex-1 overflow-y-auto space-y-2 sm:space-y-3 mb-4 sm:mb-6 pr-1 sm:pr-2"></div>
+            <div class="shrink-0">
+                <h3 class="text-lg sm:text-xl font-black flex justify-between mb-3 sm:mb-4 border-t pt-3 sm:pt-4"><span>Total:</span><span id="cartTotalDisplay" class="text-amber-700">0 MMK</span></h3>
+                <button id="checkoutBtn" onclick="checkoutCart()" class="w-full bg-red-600 text-white font-black py-3 sm:py-4 rounded-xl text-base sm:text-lg lang-text shadow-lg hover:bg-red-700 transition active:scale-95" data-my="ငွေရှင်းမည်" data-en="BUY NOW">ငွေရှင်းမည်</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- RECEIPT MODAL -->
+    <div id="receiptModal" class="fixed inset-0 bg-stone-900/90 backdrop-blur-md hidden flex items-center justify-center p-4 z-[110]">
+        <div class="receipt-body bg-white rounded-xl p-5 sm:p-[25px] w-full max-w-[380px] text-center shadow-2xl relative">
+            <h1 class="text-[#333] text-[20px] sm:text-[24px] mb-[8px] font-bold">🧾 Receipt</h1>
+            <p class="text-[#666] text-[12px] sm:text-[13px]"><b>Date:</b> <span id="receiptDate"></span></p>
+            <hr class="receipt-hr">
+            <div id="receiptItems" class="max-h-40 sm:max-h-48 overflow-y-auto"></div>
+            <hr class="receipt-hr">
+            <div class="font-bold text-[16px] sm:text-[18px] color-[#222] my-[12px] flex justify-between">
+                <span>Total :</span> <span id="receiptTotal">0 MMK</span>
+            </div>
+            <div class="bg-[#f8f9fa] p-3 rounded-lg my-3 border border-[#e9ecef] text-left">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <span style="font-size: 11px; color: #666; display: block;">KBZPay No:</span>
+                        <b id="kpay" style="font-size: 14px; color: #111;">09123456789</b>
+                    </div>
+                    <button class="bg-[#006837] hover:bg-[#00532c] text-white border-none py-1.5 px-3 rounded-md cursor-pointer text-xs font-bold transition active:scale-95 no-print" onclick="copyKpayNumber()">📋 Copy</button>
+                </div>
+                <div id="copyAlert">Number Copy Successful! ✓</div>
+            </div>
+            <button class="w-full py-3 my-2 cursor-pointer rounded-lg font-bold border-none text-sm sm:text-[15px] bg-[#10b981] hover:bg-[#059669] text-white transition active:scale-95 no-print" onclick="confirmPayment()">💳 Confirm Payment</button>
+            <button onclick="closeReceiptModal()" class="w-full mt-1 text-stone-500 underline py-2 text-sm hover:text-stone-900 no-print">Cancel</button>
+        </div>
+    </div>
+
+    <!-- Success Popup Modal -->
+    <div id="successModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm hidden items-center justify-center p-4 z-[200]">
+        <div class="bg-white w-full max-w-[320px] p-6 rounded-2xl text-center shadow-2xl animate-fade-in-up">
+            <div class="w-14 h-14 bg-green-500 text-white rounded-full flex items-center justify-center text-3xl mx-auto mb-4 shadow-md">✓</div>
+            <h2 class="text-stone-900 m-0 mb-2 text-lg sm:text-xl font-bold">Payment Successful!</h2>
+            <p class="text-stone-500 text-xs sm:text-sm mb-5">သင့်ရဲ့ ငွေပေးချေမှု အောင်မြင်ပါသည်။</p>
+            <button class="bg-green-500 hover:bg-green-600 text-white border-none py-2.5 px-4 w-full rounded-xl font-bold text-sm cursor-pointer transition active:scale-95 shadow-md" onclick="redirectToHome()">Continue</button>
+        </div>
+    </div>
+
+    <!-- SCANNER MODAL -->
+    <div id="customerScannerModal" class="fixed inset-0 bg-stone-900/95 hidden flex items-center justify-center p-4 z-[100] backdrop-blur-sm">
+        <div class="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 text-center shadow-2xl">
+            <div class="flex justify-between items-center border-b pb-3 mb-4">
+                <h3 class="font-black text-base sm:text-lg text-stone-800">🎥 Scan Barcode</h3>
+                <button onclick="stopCustomerCheckoutScan()" class="text-2xl sm:text-3xl font-bold text-stone-400 hover:text-red-500 transition">&times;</button>
+            </div>
+            <div id="customer-webcam" class="w-full bg-stone-900 rounded-xl sm:rounded-2xl overflow-hidden shadow-inner border border-stone-200 min-h-[200px] flex items-center justify-center"></div>
+            <div class="flex justify-center mt-5 sm:mt-6">
+                <button onclick="document.getElementById('barcodeImageUpload').click()" class="flex flex-col items-center gap-2 group focus:outline-none">
+                    <div class="w-12 h-12 sm:w-14 sm:h-14 bg-stone-100 border border-stone-300 rounded-full flex items-center justify-center text-xl sm:text-2xl group-hover:bg-amber-100 group-hover:border-amber-400 transition shadow-sm active:scale-95">🖼️</div>
+                    <span class="text-[10px] sm:text-xs font-bold text-stone-600 group-hover:text-amber-700 transition">Album</span>
+                </button>
+                <input type="file" id="barcodeImageUpload" accept="image/*" class="hidden" onchange="handleImageUpload(event)">
+            </div>
+            <button onclick="stopCustomerCheckoutScan()" class="mt-5 sm:mt-6 w-full bg-stone-200 text-stone-800 font-bold py-2.5 sm:py-3 rounded-xl text-sm sm:text-base hover:bg-stone-300 transition active:scale-95">Close Scanner</button>
+        </div>
+    </div>
+
+    <!-- JS -->
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <script>
+        // ==========================================
+        // INSTANT LIVE SEARCH LOGIC
+        // ==========================================
+        function liveSearch() {
+            let input = document.getElementById('searchInput');
+            let query = input.value.toLowerCase().trim();
+            let clearBtn = document.getElementById('clearSearchBtn');
+            let bestSellers = document.getElementById('bestSellersSection');
+            let noResults = document.getElementById('noResultsMsg');
+            let categories = document.querySelectorAll('.category-group');
+            let hasAnyResult = false;
+
+            if (query.length > 0) {
+                clearBtn.classList.remove('hidden');
+                clearBtn.classList.add('flex');
+                if (bestSellers) bestSellers.style.display = 'none';
+            } else {
+                clearBtn.classList.add('hidden');
+                clearBtn.classList.remove('flex');
+                if (bestSellers) bestSellers.style.display = 'block';
+            }
+
+            categories.forEach(group => {
+                let items = group.querySelectorAll('.searchable-item');
+                let groupHasMatch = false;
+
+                items.forEach(item => {
+                    let name = item.getAttribute('data-name');
+                    let cat = item.getAttribute('data-cat');
+                    if (name.includes(query) || cat.includes(query)) {
+                        item.style.display = ''; 
+                        groupHasMatch = true;
+                        hasAnyResult = true;
+                    } else {
+                        item.style.display = 'none'; 
+                    }
+                });
+
+                if (groupHasMatch) {
+                    group.style.display = ''; 
+                } else {
+                    group.style.display = 'none'; 
+                }
+            });
+
+            if (query.length > 0 && !hasAnyResult) {
+                noResults.classList.remove('hidden');
+            } else {
+                noResults.classList.add('hidden');
+            }
+        }
+
+        function clearSearch() {
+            document.getElementById('searchInput').value = '';
+            liveSearch();
+        }
+
+        // ==========================================
+        // AI & VIEW TOGGLE LOGIC
+        // ==========================================
+        let isAiView = true;
+        
+        function applyViewState() {
+            const aiView = document.getElementById('ai-view');
+            const storeView = document.getElementById('store-view');
+            const toggleBtn = document.getElementById('floating-toggle-btn');
+            
+            if (isAiView) {
+                aiView.classList.remove('opacity-0', 'pointer-events-none', 'translate-y-full'); 
+                aiView.classList.add('z-20', 'translate-y-0');
+                storeView.classList.add('opacity-0', 'pointer-events-none'); 
+                storeView.classList.remove('z-20');
+                
+                toggleBtn.innerHTML = `<span class="text-lg sm:text-xl">📦</span> <span class="lang-text" data-my="ပစ္စည်းများကြည့်မည်" data-en="View Store">${globalLang === 'my' ? 'ပစ္စည်းများကြည့်မည်' : 'View Store'}</span>`;
+            } else {
+                storeView.classList.remove('opacity-0', 'pointer-events-none'); 
+                storeView.classList.add('z-20');
+                aiView.classList.add('opacity-0', 'pointer-events-none', 'translate-y-full'); 
+                aiView.classList.remove('z-20', 'translate-y-0');
+                
+                toggleBtn.innerHTML = `<span class="text-lg sm:text-xl">🤖</span> <span class="lang-text" data-my="AI အား မေးမြန်းမည်" data-en="Ask AI">${globalLang === 'my' ? 'AI အား မေးမြန်းမည်' : 'Ask AI'}</span>`;
+            }
+        }
+        
+        function toggleViews() { isAiView = !isAiView; applyViewState(); }
+        window.onload = () => { applyViewState(); };
+
+        let chatHistory = [];
+        function handleChatEnter(e) { if(e.key === 'Enter') submitAiChatMessage(); }
+        function submitAiChatMessage() {
+            const input = document.getElementById('botInputField');
+            const msg = input.value.trim();
+            if (!msg) return;
+            const chatStream = document.getElementById('chatStream');
+            chatStream.innerHTML += `<div class="flex justify-end animate-fade-in-up"><div class="p-2 sm:p-3 bg-stone-900 text-white rounded-2xl rounded-tr-sm max-w-[85%] shadow-sm">${msg}</div></div>`;
+            input.value = '';
+            chatStream.scrollTop = chatStream.scrollHeight;
+            const loadingId = 'loading-' + Date.now();
+            chatStream.innerHTML += `<div id="${loadingId}" class="flex justify-start animate-fade-in-up"><div class="p-2 sm:p-3 bg-white border rounded-2xl rounded-tl-sm text-stone-500 flex items-center gap-2"><div class="w-2 h-2 bg-amber-500 rounded-full animate-ping"></div> ...</div></div>`;
+            chatStream.scrollTop = chatStream.scrollHeight;
+            fetch('/api/chat', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({message: msg, history: chatHistory}) })
+            .then(res => res.json()).then(data => {
+                document.getElementById(loadingId).remove();
+                chatHistory.push({role: 'user', content: msg});
+                chatHistory.push({role: 'assistant', content: data.reply});
+                chatStream.innerHTML += `<div class="flex justify-start animate-fade-in-up"><div class="p-3 sm:p-4 bg-white border border-stone-200 rounded-2xl rounded-tl-sm max-w-[85%] text-stone-700 shadow-sm leading-relaxed"><span class="font-bold text-amber-600 mb-1 block text-[10px] sm:text-xs uppercase">AI Assistant</span>${data.reply}</div></div>`;
+                chatStream.scrollTop = chatStream.scrollHeight;
+            }).catch(err => {
+                document.getElementById(loadingId).remove();
+                chatStream.innerHTML += `<div class="p-2 bg-red-100 text-red-600 text-[10px] sm:text-xs rounded-lg text-center">System Error occurred.</div>`;
+            });
+        }
+
+        let globalLang = 'my';
+        function toggleGlobalLang() {
+            globalLang = globalLang === 'my' ? 'en' : 'my';
+            
+            const knob = document.getElementById('langKnob'); const track = document.getElementById('langTrack');
+            const lblMy = document.getElementById('label-my'); const lblEn = document.getElementById('label-en');
+            if (knob) {
+                if(globalLang === 'en') {
+                    knob.classList.add('translate-x-5'); track.classList.replace('bg-amber-500', 'bg-blue-600');
+                    lblEn.classList.replace('text-stone-400', 'text-blue-600'); lblEn.classList.replace('font-bold', 'font-black');
+                    lblMy.classList.replace('text-amber-600', 'text-stone-400'); lblMy.classList.replace('font-black', 'font-bold');
+                } else {
+                    knob.classList.remove('translate-x-5'); track.classList.replace('bg-blue-600', 'bg-amber-500');
+                    lblMy.classList.replace('text-stone-400', 'text-amber-600'); lblMy.classList.replace('font-bold', 'font-black');
+                    lblEn.classList.replace('text-blue-600', 'text-stone-400'); lblEn.classList.replace('font-black', 'font-bold');
+                }
+            }
+            const mobBtn = document.getElementById('mobileLangBtn');
+            if (mobBtn) {
+                mobBtn.innerText = globalLang.toUpperCase();
+                if (globalLang === 'en') { mobBtn.classList.replace('text-amber-600', 'text-blue-600'); }
+                else { mobBtn.classList.replace('text-blue-600', 'text-amber-600'); }
+            }
+
+            document.querySelectorAll('.lang-text').forEach(el => { el.innerText = el.getAttribute(`data-${globalLang}`); });
+            applyViewState(); 
+        }
+
+        // ==========================================
+        // CART LOGIC
+        // ==========================================
+        let shoppingCart = [];
+        function handleAddToCart(element) { addToCart(element.getAttribute('data-id'), element.getAttribute('data-title'), element.getAttribute('data-price'), element.getAttribute('data-stock')); }
+
+        function addToCart(id, name, price, stock) {
+            let maxStock = parseInt(stock) || 0;
+            if (maxStock <= 0) { alert(`🚫 ဤပစ္စည်းသည် ကုန်သွားပါပြီ။\n(Sorry, this item is out of stock.)`); return false; }
+            let currentQtyInCart = shoppingCart.filter(item => String(item.id) === String(id)).length;
+            if (currentQtyInCart >= maxStock) {
+                alert(`တောင်းပန်ပါသည်! ဤပစ္စည်းသည် လက်ကျန် (${maxStock}) ခုသာ ရှိပါသည်။\n(Sorry, only ${maxStock} items left in stock.)`); return false;
+            }
+            shoppingCart.push({ id, name, price: parseFloat(price)||0, stock: maxStock });
+            document.getElementById('cartBadge').innerText = shoppingCart.length;
+            document.getElementById('cartBadge').classList.remove('hidden');
+            return true;
+        }
+
+        function increaseQty(id, name, price, stock) { if (addToCart(id, name, price, stock)) openCartModal(); }
+        function decreaseQty(id) {
+            const index = shoppingCart.findIndex(item => String(item.id) === String(id));
+            if (index !== -1) shoppingCart.splice(index, 1);
+            document.getElementById('cartBadge').innerText = shoppingCart.length;
+            if (shoppingCart.length === 0) document.getElementById('cartBadge').classList.add('hidden');
+            openCartModal(); 
+        }
+
+        function openCartModal() {
+            let cartList = document.getElementById('cartItemsList'); 
+            cartList.innerHTML = '';
+            let total = 0; 
+            let groupedCart = {};
+            shoppingCart.forEach(item => { 
+                total += item.price; 
+                if (groupedCart[item.id]) {
+                    groupedCart[item.id].qty += 1; groupedCart[item.id].totalPrice += item.price;
+                } else {
+                    groupedCart[item.id] = { ...item, qty: 1, totalPrice: item.price };
+                }
+            });
+
+            if (shoppingCart.length === 0) {
+                cartList.innerHTML = `<div class="text-center text-stone-500 py-6 font-bold text-sm">ခြင်းတောင်းထဲတွင် ပစ္စည်းမရှိပါ။ (Cart is empty)</div>`;
+            } else {
+                Object.values(groupedCart).forEach(item => { 
+                    cartList.innerHTML += `
+                    <div class="bg-stone-50 p-2 sm:p-3 rounded-lg border border-stone-200 flex justify-between items-center gap-2 sm:gap-3">
+                        <div class="flex-1 min-w-0">
+                            <div class="font-bold text-xs sm:text-sm text-stone-700 truncate">${item.name}</div>
+                            <div class="text-amber-700 text-[10px] sm:text-xs font-bold">${item.price} MMK <span class="text-stone-400">x ${item.qty}</span></div>
+                        </div>
+                        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                            <button onclick="decreaseQty('${item.id}')" class="w-6 h-6 sm:w-7 sm:h-7 flex items-center justify-center bg-stone-200 hover:bg-stone-300 rounded-full text-stone-800 font-black transition">-</button>
+                            <span class="w-3 sm:w-4 text-center font-bold text-xs sm:text-sm">${item.qty}</span>
+                            <button onclick="increaseQty('${item.id}', '${item.name}', ${item.price}, ${item.stock})" class="w-6 h-6 sm:w-7 sm:h-7 flex items-center justify-center bg-amber-200 hover:bg-amber-300 rounded-full text-amber-900 font-black transition">+</button>
+                        </div>
+                    </div>`; 
+                });
+            }
+            document.getElementById('cartTotalDisplay').innerText = total + ' MMK';
+            document.getElementById('cartModal').classList.remove('hidden');
+        }
+
+        function closeCartModal() { document.getElementById('cartModal').classList.add('hidden'); }
+
+        function checkoutCart() {
+            if (shoppingCart.length === 0) return alert("ခြင်းတောင်းထဲတွင် ပစ္စည်းမရှိသေးပါ။");
+            fetch('/api/cart-checkout', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ cart: shoppingCart }) })
+            .then(res => res.json()).then(data => { 
+                if(data.status === 'success') { 
+                    showBeautifulReceipt(); 
+                    shoppingCart = [];
+                    document.getElementById('cartBadge').innerText = 0; 
+                    document.getElementById('cartBadge').classList.add('hidden');
+                    closeCartModal();
+                } 
+            });
+        }
+
+        // ==========================================
+        // RECEIPT LOGIC
+        // ==========================================
+        function showBeautifulReceipt() {
+            const d = new Date(); document.getElementById('receiptDate').innerText = d.toLocaleString();
+            const receiptItems = document.getElementById('receiptItems'); receiptItems.innerHTML = ''; let total = 0;
+            let groupedReceipt = {};
+            shoppingCart.forEach(item => {
+                total += item.price;
+                if (groupedReceipt[item.id]) {
+                    groupedReceipt[item.id].qty += 1; groupedReceipt[item.id].totalPrice += item.price;
+                } else {
+                    groupedReceipt[item.id] = { name: item.name, qty: 1, totalPrice: item.price };
+                }
+            });
+            Object.values(groupedReceipt).forEach(item => {
+                receiptItems.innerHTML += `<div class="flex justify-between my-[6px] sm:my-[8px] color-[#555] text-[12px] sm:text-[14px]"><span>${item.name} (x${item.qty})</span><span>${item.totalPrice} MMK</span></div>`;
+            });
+            document.getElementById('receiptTotal').innerText = total + " MMK";
+            document.getElementById('receiptModal').classList.remove('hidden');
+        }
+        
+        function closeReceiptModal() { document.getElementById('receiptModal').classList.add('hidden'); window.location.reload(); }
+        
+        function copyKpayNumber() {
+            let kpayText = document.getElementById("kpay").innerText;
+            navigator.clipboard.writeText(kpayText).then(function() {
+                let alertBox = document.getElementById("copyAlert");
+                alertBox.style.display = "block";
+                setTimeout(() => { alertBox.style.display = "none"; }, 2000);
+            });
+        }
+
+        function confirmPayment() {
+            document.getElementById('receiptModal').classList.add('hidden');
+            document.getElementById("successModal").classList.remove('hidden');
+            document.getElementById("successModal").classList.add('flex');
+        }
+
+        function redirectToHome() { window.location.reload(); }
+
+        // ==========================================
+        // SCANNER LOGIC
+        // ==========================================
+        let customerScanner = null; let isScanningItem = false;
+        function playBeep() {
+            try {
+                let ctx = new (window.AudioContext || window.webkitAudioContext)();
+                let osc = ctx.createOscillator(); let gain = ctx.createGain();
+                osc.connect(gain); gain.connect(ctx.destination);
+                osc.type = "sine"; osc.frequency.value = 850;
+                gain.gain.setValueAtTime(0.1, ctx.currentTime); osc.start(); gain.gain.exponentialRampToValueAtTime(0.00001, ctx.currentTime + 0.1); osc.stop(ctx.currentTime + 0.1);
+            } catch(e) {}
+        }
+        
+        function processScannedBarcode(scannedBarcode) {
+            playBeep(); document.getElementById('customerScannerModal').classList.add('hidden');
+            fetch(`/api/get-item-by-barcode?barcode=${encodeURIComponent(scannedBarcode)}`)
+                .then(res => res.json()).then(data => {
+                    if (data.status === 'success') {
+                        const item = data.item; let added = addToCart(item.id, item.item_name, item.price, item.quantity);
+                        setTimeout(() => stopCustomerCheckoutScan(), 100);
+                        if (added) { alert(`✅ ${item.item_name} (${item.price} MMK)\nခြင်းတောင်းထဲသို့ ရောက်သွားပါပြီ!`); openCartModal(); }
+                    } else {
+                        setTimeout(() => stopCustomerCheckoutScan(), 100);
+                        alert(`❌ ဘားကုဒ် (${scannedBarcode}) နှင့် ကိုက်ညီသော ကုန်ပစ္စည်းကို မတွေ့ပါ။`);
+                    }
+                    isScanningItem = false;
+                }).catch(err => {
+                    alert("Server ချိတ်ဆက်မှု အဆင်မပြေပါ။"); setTimeout(() => stopCustomerCheckoutScan(), 100); isScanningItem = false;
+                });
+        }
+
+        function startCustomerCheckoutScan() {
+            document.getElementById('customerScannerModal').classList.remove('hidden');
+            if (!customerScanner) {
+                customerScanner = new Html5Qrcode("customer-webcam", {
+                    formatsToSupport: [ Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.CODE_39, Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.QR_CODE ],
+                    experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+                });
+            }
+            const wc = document.getElementById("customer-webcam");
+            wc.innerHTML = "";
+            customerScanner.start({ facingMode: "environment" }, { fps: 15, qrbox: { width: 250, height: 120 } },
+                (decodedText) => { if (isScanningItem) return; isScanningItem = true; processScannedBarcode(decodedText.trim()); }, (errorMessage) => { }
+            ).then(() => {
+                document.querySelector("#customer-webcam video").style.width = "100%";
+                document.querySelector("#customer-webcam video").style.objectFit = "cover";
+            }).catch(err => { alert("Camera အသုံးပြု၍ မရပါ: " + err); stopCustomerCheckoutScan(); });
+        }
+
+        async function handleImageUpload(event) {
+            if (event.target.files.length === 0) return;
+            const imageFile = event.target.files[0];
+            if (isScanningItem) return; isScanningItem = true;
+            const formData = new FormData(); formData.append('image_file', imageFile);
+            fetch('/search/barcode-upload', { method: 'POST', body: formData })
+            .then(res => res.json()).then(data => {
+                if (data.status === 'success') { processScannedBarcode(data.barcode); } else { alert(data.message); isScanningItem = false; }
+                event.target.value = ""; 
+            }).catch(err => { alert("Server ချိတ်ဆက်မှု အဆင်မပြေပါ။ (Server connection failed)"); isScanningItem = false; event.target.value = ""; });
+        }
+
+        function stopCustomerCheckoutScan() {
+            document.getElementById('customerScannerModal').classList.add('hidden');
+            if (customerScanner) { customerScanner.stop().catch(err => console.log("Scanner safely stopped.")); }
+        }
+    </script>
+</body>
+</html>
