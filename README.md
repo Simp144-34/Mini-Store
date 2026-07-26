@@ -90,7 +90,7 @@ Customer Storefront: http://127.0.0.1:5000/customer
 
 (Note: To test the camera barcode scanner on a mobile phone, you will need to host the app over HTTPS using a service like Ngrok or Localtunnel).
 
-📂 Folder Structure
+### 📂 Folder Structure
 
 UPantt-Mini-Store/
 │
